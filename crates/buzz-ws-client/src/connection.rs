@@ -7,7 +7,9 @@ use serde_json::{json, Value};
 use tokio::time::timeout;
 use tokio_tungstenite::{
     connect_async_with_config,
-    tungstenite::{client::IntoClientRequest, protocol::WebSocketConfig, Message},
+    tungstenite::{
+        client::IntoClientRequest, http::HeaderValue, protocol::WebSocketConfig, Message,
+    },
     MaybeTlsStream, WebSocketStream,
 };
 use tracing::debug;
@@ -145,9 +147,8 @@ impl NostrWsConnection {
             .into_client_request()
             .map_err(WsClientError::WebSocket)?;
         if let Some(assertion) = options.federated_identity.as_deref() {
-            let value = format!("Bearer {assertion}")
-                .parse()
-                .map_err(|e| WsClientError::WebSocket(e.into()))?;
+            let value = HeaderValue::from_str(&format!("Bearer {assertion}"))
+                .map_err(|e| WsClientError::Url(e.to_string()))?;
             request
                 .headers_mut()
                 .insert("Nostr-Federated-Identity", value);
