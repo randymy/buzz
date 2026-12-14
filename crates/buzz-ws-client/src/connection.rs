@@ -39,6 +39,8 @@ pub struct ConnectionOptions {
     pub max_message_bytes: usize,
     pub max_buffered_messages: usize,
     pub max_buffered_bytes: usize,
+    /// Optional NIP-FI assertion for the WebSocket upgrade request.
+    pub federated_identity: Option<String>,
 }
 impl Default for ConnectionOptions {
     fn default() -> Self {
@@ -51,6 +53,7 @@ impl Default for ConnectionOptions {
             max_message_bytes: 1024 * 1024,
             max_buffered_messages: 256,
             max_buffered_bytes: 8 * 1024 * 1024,
+            federated_identity: None,
         }
     }
 }
@@ -137,9 +140,21 @@ impl NostrWsConnection {
         let config = WebSocketConfig::default()
             .max_frame_size(Some(options.max_frame_bytes))
             .max_message_size(Some(options.max_message_bytes));
+        let request = if let Some(assertion) = options.federated_identity.as_deref() {
+            tokio_tungstenite::tungstenite::http::Request::builder()
+                .uri(parsed.as_str())
+                .header("Nostr-Federated-Identity", format!("Bearer {assertion}"))
+                .body(())
+                .map_err(|e| WsClientError::WebSocket(e.into()))?
+        } else {
+            tokio_tungstenite::tungstenite::http::Request::builder()
+                .uri(parsed.as_str())
+                .body(())
+                .map_err(|e| WsClientError::WebSocket(e.into()))?
+        };
         let (ws, _) = timeout(
             options.connect_timeout,
-            connect_async_with_config(parsed.as_str(), Some(config), false),
+            connect_async_with_config(request, Some(config), false),
         )
         .await
         .map_err(|_| WsClientError::Timeout)?
