@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use tokio::time::timeout;
 use tokio_tungstenite::{
     connect_async_with_config,
-    tungstenite::{protocol::WebSocketConfig, Message},
+    tungstenite::{client::IntoClientRequest, protocol::WebSocketConfig, Message},
     MaybeTlsStream, WebSocketStream,
 };
 use tracing::debug;
@@ -140,18 +140,18 @@ impl NostrWsConnection {
         let config = WebSocketConfig::default()
             .max_frame_size(Some(options.max_frame_bytes))
             .max_message_size(Some(options.max_message_bytes));
-        let request = if let Some(assertion) = options.federated_identity.as_deref() {
-            tokio_tungstenite::tungstenite::http::Request::builder()
-                .uri(parsed.as_str())
-                .header("Nostr-Federated-Identity", format!("Bearer {assertion}"))
-                .body(())
-                .map_err(|e| WsClientError::WebSocket(e.into()))?
-        } else {
-            tokio_tungstenite::tungstenite::http::Request::builder()
-                .uri(parsed.as_str())
-                .body(())
-                .map_err(|e| WsClientError::WebSocket(e.into()))?
-        };
+        let mut request = parsed
+            .as_str()
+            .into_client_request()
+            .map_err(WsClientError::WebSocket)?;
+        if let Some(assertion) = options.federated_identity.as_deref() {
+            let value = format!("Bearer {assertion}")
+                .parse()
+                .map_err(|e| WsClientError::WebSocket(e.into()))?;
+            request
+                .headers_mut()
+                .insert("Nostr-Federated-Identity", value);
+        }
         let (ws, _) = timeout(
             options.connect_timeout,
             connect_async_with_config(request, Some(config), false),
